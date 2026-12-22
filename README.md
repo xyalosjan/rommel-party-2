@@ -1,71 +1,33 @@
 # Rømmel Party 2
 
-Et norsk partyspill for 2–4 spillere på samme skjerm. Inspirert av brett- og minispillmodusen i [Pummel Party](https://store.steampowered.com/app/880940/Pummel_Party/), men med egne regler og norsk rømmel-humor.
+Et originalt norsk 3D-partyspill i nettleseren for 2–8 spillere: brettspill med kamera bak skulderen, 15 gjenstander og 5 minispill. Ingen navn, modeller, lyd eller brett er kopiert fra andre partyspill.
 
-**Mål:** Først til 15 Rømmelpoeng vinner.
+## Kjør spillet
+Statisk side uten byggesteg. Lokalt: `python -m http.server 8000`, åpne `http://localhost:8000`. Kan også publiseres med GitHub Pages.
 
-## Spill
+## Innhold
+- **Figurvalg:** hver spiller velger sin egen av 16 figurer (8 Hyper3D-figurer og 8 lekefigurer), brukt både på brettet og i minispillene.
+- **Brettspill:** 2–8 spillere (mennesker og roboter), terning, veiskiller, butikk, kister, feller og pokaler.
+- **Minispill:** Hammerløypa, Snøballkrigen, Flisminnet, Nøkkelregnet og Trollbomba.
+- **Robotnivå:** Lett, Normal, Vanskelig, Nådeløs.
 
-Åpne `index.html` i en moderne nettleser. Ingen installasjon eller server trengs.
+## Kontroller
+| Spiller | Bevege | Hopp | Handling |
+|---|---|---|---|
+| 1 | WASD | Mellomrom | F |
+| 2 | Piltaster | Enter | Høyre Shift |
+| 3 | IJKL | U | O |
+| 4 | Num 8456 | Num 0 | Num 9 |
 
-- Velg 2–4 spillere.
-- Kast terningen og flytt rundt brettet.
-- Land på item-ruter, bruk items og vinn minispill.
-- Først til 15 poeng vinner.
+Håndkontroller støttes, og første spiller får styrespak på berøringsskjerm. Brettet: klikk eller tast 1–9, C for oversikt.
 
-## Regler
+## Testet / ikke testet
+- Testet i programvaregjengitt Chrome: oppstart, figurvalg, en full kamp med 8 roboter over 8 runder, og hvert minispill med roboter, uten konsollfeil.
+- Ikke testet: menneskelig styring i minispill, håndkontroller, berøring/mobil, lyd og ytelse på ekte skjermkort.
 
-### Brettet
+## Begrensninger
+- 5 av planlagte 48 minispill.
+- Ingen nettspill; alle spiller på samme enhet.
 
-Brettet har 24 ruter. Spillerne starter på rute 0 og flytter seg med terning (1–6). Rutene gir poeng, items, bakoverflytting, teleport eller en tilfeldig Rømmel-hendelse.
-
-| Rute | Effekt |
-|---|---|
-| ➕ Poeng | Gir 1–4 Rømmelpoeng |
-| 🎁 Item | Gir et tilfeldig item |
-| ↩️ Bakover | Flytter 2–3 ruter tilbake |
-| 🌀 Teleport | Sender spilleren til en tilfeldig rute |
-| ❓ Rømmel | Poeng, bakover, teleport eller item |
-
-### Items
-
-Hver spiller kan bære ett item om gangen. Et nytt item erstatter det gamle.
-
-| Item | Effekt |
-|---|---|
-| 🥊 Punching Glove | Slår en motspiller 3 ruter tilbake |
-| 🥛 Surmelk | Motspilleren mister neste tur |
-| 🐟 Fiskekake | Blokkerer neste negative effekt |
-| 🫳 Rømmel-tyveri | Stjeler opptil 3 poeng |
-| 🍕 Pizza | Spis og få 2 poeng |
-
-### Minispill
-
-Etter hver fulle runde spilles **Pizzakast**. Alle spillere stopper en oscillerende markør én gang. Jo nærmere midten, jo høyere poeng.
-
-- 1. plass: 5 Rømmelpoeng
-- 2. plass: 2 Rømmelpoeng
-
-## Designvalg
-
-- **Korte kamper:** 15 poeng gjør at en runde passer en spillkveld.
-- **Ett item om gangen:** Tvinger spilleren til å velge mellom sabotage, forsvar og egne poeng.
-- **Minispill etter hver runde:** Gir spillere som ligger bak en reell vei tilbake.
-- **Norsk egenart:** Surmelk, fiskekake og rømmel gir spillet en tydelig identitet.
-- **Alt synlig:** Ingen skjulte ressurser. Strategien handler om posisjonering og timing.
-
-## Teknisk
-
-Spillet er en selvstendig HTML-fil med innebygd CSS og JavaScript. Ingen rammeverk, byggesteg eller eksterne avhengigheter. Fungerer på desktop og mobil.
-
-## Videre arbeid
-
-- Flere brett og ruteeffekter
-- Flere minispill, inkludert lagmodus
-- Lyd og animasjoner
-- Nettbasert multiplayer
-- Lagring av statistikk og achievements
-
-## Lisens
-
-MIT. Se `LICENSE`.
+## Ressurser
+Three.js (MIT), himmel fra Poly Haven (CC0), lekefigurer og kulisser laget i Blender (`tools/blender_kit.py`), Hyper3D-figurer og -kulisser laget av eieren, figuranimasjoner fra CC0-skjelett (Quaternius).
