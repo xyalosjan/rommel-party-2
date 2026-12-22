@@ -3,23 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="description" content="Rømmel Party 2 – et norsk partyspill i nettleseren for 2–8 spillere.">
+<meta name="description" content="Rømmel Party 2 – et norsk 3D-partyspill i nettleseren for 2–8 spillere.">
 <title>Rømmel Party 2</title>
 <link rel="stylesheet" href="src/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
 </head>
 <body>
-<canvas id="board"></canvas>
-<div id="hud" hidden><div id="round"></div><div id="players"></div><div id="log"></div></div>
-<div id="dice" hidden></div>
+<canvas id="gl"></canvas>
+<div id="hud" hidden><div id="round"></div><div id="players"></div><div id="log"></div><button id="cam" class="btn">Oversikt (C)</button></div>
+<div id="mghud" hidden><div id="mgtitle"></div><div id="mgtime"></div><div id="mgkeys"></div></div>
+<div id="count" hidden></div>
+<div id="touch" hidden><div id="stick"><i></i></div><button id="tact" class="btn">Handling</button><button id="tjump" class="btn">Hopp</button></div>
 <div id="banner" hidden></div>
 <div id="ask" hidden></div>
-<div id="screen"><div class="panel"><h1>Rømmel Party 2</h1><p>Laster…</p></div></div>
+<div id="screen"><div class="panel"><h1>Rømmel Party 2</h1><p>Laster 3D-verdenen …</p></div></div>
 <noscript><div class="panel err"><h2>JavaScript kreves</h2><p>Slå på JavaScript for å spille.</p></div></noscript>
 <script>
 window.__rp2Boot=false;
 setTimeout(function(){
-  if(!window.__rp2Boot){
-    document.getElementById('screen').innerHTML='<div class="panel err"><h2>⚠️ Spillet kunne ikke starte</h2><p>Nettleseren blokkerer trolig ES-moduler når siden åpnes direkte fra disk (file://). Åpne GitHub Pages-lenken, eller start en lokal server i mappen:<br><code>python -m http.server 8000</code><br>og gå til <code>http://localhost:8000</code>.</p></div>';
+  if(!window.__rp2Boot&&location.protocol==='file:'){
+    document.getElementById('screen').innerHTML='<div class="panel err"><h2>Spillet kunne ikke starte</h2><p>Start en lokal server i mappen:<br><code>python -m http.server 8000</code><br>og gå til <code>http://localhost:8000</code>.</p></div>';
   }
 },2500);
 </script>

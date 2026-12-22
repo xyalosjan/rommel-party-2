@@ -24,12 +24,12 @@ function itemScore(G,p,id){
 function targetScore(G,p,q,it){
   const B=G.board;
   switch(it.id){
-    case'shotgun':case'wrecking_ball':return 100-q.hp+q.goblets*20;
-    case'magnet':return q.keys*10+q.items.length;
-    case'swap_portal':return B.dist(p.node,G.goblet)-B.dist(q.node,G.goblet);
-    case'giga_laser':return q.goblets*30+q.keys*5+q.hp/10;
-    case'nuclear_barrel':return q.items.length*5+q.hp/20;
-    case'arcade_challenge':return q.goblets*10;
+    case'kjevle':case'bjelle':return 100-q.hp+q.goblets*20;
+    case'laneklo':return q.keys*10+q.items.length;
+    case'virvel':return B.dist(p.node,G.goblet)-B.dist(q.node,G.goblet);
+    case'nordlys':return q.goblets*30+q.keys*5+q.hp/10;
+    case'rakfisk':return q.items.length*5+q.hp/20;
+    case'tommel':return q.goblets*10;
     default:return q.goblets*10+q.keys;
   }
 }

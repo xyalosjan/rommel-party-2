@@ -3,171 +3,173 @@ import {sfx,music} from './audio.js';
 import * as ui from './ui.js';
 import {Game} from './game.js';
 import {setItems} from './items.js';
-import {Board} from './board.js';
-import {BoardView} from './view.js';
-import {loadMinigames,createRunner} from './minigames.js';
-import {Net,hasChannel} from './network.js';
+import {BoardView} from './view3d.js';
+import {initGfx,setStage,onFrame,wait,speed,mobile,loadChars,portraits,freeze,COLORS} from './gfx.js';
+import {GAMES} from './minigames/games.js';
+import {SEATS,seatCount,setCapture,initTouch} from './input.js';
+import {CHARS} from './chars.js';
 
-let BOARDS=[],MGS=[],runner=null,view=null,G=null;
-const net=new Net();
-const say=t=>{ui.log(t);if(net.role==='host')net.send({t:'log',text:t})};
-function broadcast(){if(net.role==='host'&&G)net.send({t:'snap',snap:{...G.snapshot(),currentId:G.currentId}})}
+const $=ui.$;
+let BOARDS=[],view=null,menuView=null,G=null,mg=null,lastMg=null;
+const say=t=>ui.log(t);
+const banner=async(t,sec=.9)=>{ui.banner(t);await wait(sec);ui.banner('')};
 
+/* ---- minigames ---- */
+/** Seat = which keyboard set / gamepad a human uses. */
+function seatsFor(players){
+  const all=G?G.players:players,humans=all.filter(p=>p.kind==='human');
+  return players.map(p=>{if(p.kind!=='human')return null;const i=humans.indexOf(p);return i<seatCount()?i:null});
+}
+async function runMinigame(players,id){
+  await loadChars(players.map(p=>p.char));
+  let Cls=GAMES.find(g=>g.id===id);
+  if(!Cls){const pool=GAMES.filter(g=>g!==lastMg);Cls=pool[Math.floor(Math.random()*pool.length)]}
+  lastMg=Cls;
+  const seats=seatsFor(players),auto=seats.every(s=>s==null);
+  const list=players.map((p,i)=>({id:p.id,name:p.name,color:p.color,char:p.char,seat:seats[i],kind:seats[i]==null?'bot':'human',ref:p}));
+  const game=new Cls((Math.random()*1e9)|0,state.settings.botSkill);mg=game;
+  game.init(list);
+  $('hud').hidden=true;ui.banner('');setStage(game);music('mini');
+  game.stage0='intro';
+  const off=onFrame(()=>{$('mgtime').textContent=Math.max(0,Math.ceil(Cls.time-game.t))});
+  await ui.mgIntro(Cls,players,list.map(p=>p.kind==='human'?SEATS[p.seat]?.name||'Håndkontroll':'Robot'),auto);
+  ui.hideScreen();
+  $('mghud').hidden=false;$('mgtitle').textContent=Cls.title;$('mgtime').textContent=Cls.time;$('mgkeys').textContent=Cls.goal+' '+Cls.controls;
+  for(const n of [3,2,1]){ui.count(n);sfx('countdown');await wait(.6)}
+  ui.count('KJØR!');sfx('go');
+  game.stage0='play';game.start();setCapture(true);$('touch').hidden=!(mobile&&list.some(p=>p.seat===0));
+  await wait(.5);ui.count('');
+  await new Promise(res=>{const stop=onFrame(()=>{if(game.done&&game.finishT>2.6){stop();res()}})});
+  off();setCapture(false);$('touch').hidden=true;
+  const out=game.getResults();
+  await ui.mgResults(Cls,out,auto);
+  ui.hideScreen();$('mghud').hidden=true;
+  setStage(view||menuView);game.dispose();mg=null;
+  if(G){$('hud').hidden=false;music(G.finalRound?'final':'board')}
+  return out;
+}
+
+/* ---- board events ---- */
+const P=id=>G.players[id];
 const FX={
-  async think(){await ui.sleep(420)},
-  async matchStart(){say('Kampen starter!')},
-  async round({round,final}){await ui.banner(final?'🔥 SISTE RUNDE!':`Runde ${round}`,final?1400:800)},
-  async turn({p}){G.currentId=p.id;view.focus=p.id;if(p.kind!=='bot')await ui.banner(`${p.name} sin tur`,650)},
-  async skip({p}){say(`${p.name} hopper over turen.`)},
-  async dice({p,n}){sfx('dice');say(`${p.name} kastet ${n}.`);await ui.dice(n)},
-  async step({p,to}){sfx('step');await view.move(p,to,210)},
-  async key({p,n}){sfx('key');view.float(p,`+${n}🔑`,'#ffd54a');say(`${p.name} fikk ${n} nøkkel(er).`)},
-  async gain({p,item}){sfx('reveal');view.float(p,item.icon);say(`${p.name} fikk ${item.icon} ${item.name}.`)},
-  async full({p}){say(`${p.name} har fullt item-lager.`)},
-  async damage({p,n,why}){sfx('hit');view.shake=10;view.float(p,`-${n}`,'#ff4f6d');say(`${p.name} tok ${n} skade (${why}).`);await ui.sleep(350)},
-  async block({p,why}){sfx('shield');view.float(p,'🌵 BLOKKERT','#6ee06e');say(`${p.name} blokkerte ${why}!`);await ui.sleep(450)},
-  async die({p}){sfx('die');say(`💀 ${p.name} døde og starter på nytt.`);await ui.banner(`💀 ${p.name}`,800);view.snap(p)},
-  async heal({p,n}){sfx('heal');view.float(p,`+${n}💚`,'#6ee06e');say(`${p.name} fikk ${n} liv.`)},
-  async goblet({p,stolen}){sfx('goblet');view.float(p,'🏆','#ffd54a');say(`🏆 ${p.name} ${stolen?'stjal':'kjøpte'} en pokal!`);await ui.banner(`🏆 ${p.name} tok pokalen!`,1300)},
-  async item({p,item}){sfx(item.sfx);say(`${p.name} bruker ${item.icon} ${item.name}.`);await ui.banner(`${item.icon} ${item.name}`,900)},
-  async projectile({item}){sfx(item.sfx);await ui.sleep(300)},
-  async miss(){say('Bom! Ingen ble truffet.')},
-  async trap({node}){view.float(node,'🐝','#ffd54a')},
-  async trapHit(){sfx('buzz')},
-  async beam(){sfx('zap')},
-  async steal({p,t,what}){say(`${p.name} stjal ${what} fra ${t.name}.`);view.float(t,'🧲')},
-  async egg({node}){sfx('step');view.float(node,'🍆');await ui.sleep(200)},
-  async explode({node}){sfx('boom');view.shake=22;view.float(node,'💥','#ffb02e');await ui.sleep(450)},
-  async portal({p,t}){sfx('warp');say(`${p.name} åpner et portal mot ${t.name}.`)},
-  async warp({p}){view.snap(p);view.float(p,'🌀','#4fb3ff');await ui.sleep(250)},
-  async drop({t}){sfx('crash');view.shake=18;view.float(t,'⚫');await ui.sleep(450)},
-  async rocket(){sfx('rocket')},
-  async shield({p}){sfx('shield');view.float(p,'🌵','#6ee06e')},
-  async reveal({p,text}){sfx('reveal');await ui.banner('🎁 '+text,1600);say(`Presang til ${p.name}: ${text}`)},
-  async summon({p}){sfx('summon');say(`${p.name} tilkaller et monster!`);await ui.banner('👹 Monster tilkalt',900)},
-  async monster(){await ui.sleep(250)},
-  async laserWarn({p,t}){sfx('laser');say(`⚠️ ${p.name} lader Giga-laser mot ${t.name}!`);await ui.banner(`⚠️ GIGA-LASER LADER – MÅL: ${t.name}`,1800)},
-  async laserFire({t}){sfx('laser');view.shake=26;view.float(t,'⚡');await ui.sleep(600)},
-  async goo({t}){sfx('goo');say(`${t.name} fikk oppblåste hender i 3 turer.`);view.float(t,'☢️')},
-  async arcade({p,t}){sfx('arcade');say(`${p.name} utfordrer ${t.name} til arkade-duell!`)},
-  async duel({p,o}){say(`${p.name} og ${o.name} duellerer i et minispill.`)},
-  async chest({p}){sfx('reveal');say(`${p.name} åpner en kiste...`)},
-  async shopClosed({p}){say(`${p.name}: butikken er stengt (trenger 1🔑 og plass).`)}
+  async think(){await wait(.35)},
+  async matchStart(){view.overview=true;await banner('Kampen starter',1.4);view.overview=false},
+  async round({round,final}){music(final?'final':'board');await banner(final?'Siste runde':`Runde ${round}`,final?1.5:.9)},
+  async turn({p}){G.currentId=p.id;ui.hud(G);if(p.kind!=='bot')await banner(`${p.name} sin tur`,.7)},
+  async skip({p}){say(`${p.name} hopper over turen.`);await wait(.4)},
+  async dice({p,n}){sfx('dice');say(`${p.name} kastet ${n}.`);await view.dice(n)},
+  async step({p,to}){sfx('step');await view.move(p,to)},
+  async land({p}){view.ring(view.slot(p,p.node),p.color,1.4);await wait(.25)},
+  async key({p,n}){sfx('key');view.float(p,`+${n} nøkkel`,'#ffd54a');await wait(.35)},
+  async gain({p,item}){sfx('reveal');say(`${p.name} fikk ${item.name}.`);await view.showItem(p,item.id)},
+  async full({p}){say(`${p.name} har full sekk.`)},
+  async damage({p,n,why}){sfx('hit');view.float(p,`-${n}`,'#ff4f6d');say(`${p.name} tok ${n} skade (${why}).`);await view.impact(p,'#ff4f6d',Math.min(1,.25+n/60))},
+  async block({p,why}){sfx('shield');view.float(p,'BLOKKERT','#6ee06e');say(`${p.name} blokkerte ${why}.`);await wait(.5)},
+  async die({p}){sfx('die');say(`${p.name} gikk i bakken og starter på nytt.`);await banner(`${p.name} gikk i bakken`,1.1);view.snap(p)},
+  async heal({p,n}){sfx('heal');view.float(p,`+${n} liv`,'#6ee06e');await wait(.35)},
+  async goblet({p,stolen}){sfx('goblet');view.cine={at:view.toons[p.id].root.position.clone(),dist:7};view.confetti(view.head(p.id));await banner(`${p.name} ${stolen?'stjal':'tok'} en pokal`,1.5);view.cine=null},
+  async item({p,item}){sfx(item.sfx||item.id);say(`${p.name} bruker ${item.name}.`);ui.banner(item.name);await view.showItem(p,item.id);ui.banner('')},
+  async projectile({item,p,hit,dir}){
+    let b;
+    if(hit)b=view.head(hit.id);
+    else{let n=p.node;for(let i=0;i<(item.range||3);i++)n=(dir==='b'?G.board.prev(n):G.board.next(n))[0]??n;b=view.pos.get(n).clone();b.y+=.4}
+    await view.lob('i_'+item.id,view.head(p.id),b,{h:hit?2.5:3.5});
+  },
+  async miss(){say('Bom. Ingen ble truffet.');await wait(.4)},
+  async trap({node}){view.ring(view.pos.get(node),'#ff4f6d',1.6);view.float(node,'FELLE!','#ff4f6d');await wait(.4)},
+  async trapHit(){sfx('musefelle')},
+  async beam(){sfx('zap');await wait(.2)},
+  async steal({p,t,what}){say(`${p.name} stjal ${what} fra ${t.name}.`);await view.lob('p_key',view.head(t.id),view.head(p.id),{h:2})},
+  async egg({node}){sfx('step');view.float(node,'OST!','#c9e86a');await wait(.2)},
+  async explode({node}){sfx('boom');await view.explode(node)},
+  async portal({p,t}){sfx('warp');say(`${p.name} åpner en virvel mot ${t.name}.`);view.ring(view.toons[p.id].root.position,'#4fb3ff',2.5);view.ring(view.toons[t.id].root.position,'#4fb3ff',2.5);await wait(.45)},
+  async warp({p}){view.snap(p);view.ring(view.toons[p.id].root.position,'#4fb3ff',2);await wait(.35)},
+  async drop({t}){sfx('crash');await view.strike(t)},
+  async rocket({p}){sfx('rocket');view.float(p,'VROOM!','#ffb02e')},
+  async shield({p}){sfx('shield');view.float(p,'ELGDRAKT','#c98a4a');await wait(.4)},
+  async reveal({p,text}){sfx('reveal');await banner(text,1.5);say(`${p.name}: ${text}`)},
+  async summon({p}){sfx('summon');say(`${p.name} tilkaller et troll.`);await banner('Et troll er løs',1)},
+  async monster(){await wait(.3)},
+  async laserWarn({p,t}){sfx('laser');say(`${p.name} sikter nordlyset mot ${t.name}.`);await banner(`Nordlyset lader mot ${t.name}`,1.6)},
+  async laserFire({t}){sfx('laser');await view.laser(t)},
+  async goo({t}){sfx('rakfisk');say(`${t.name} lukter rakfisk i 3 turer.`);view.float(t,'PUH!','#9be36a');await wait(.5)},
+  async arcade({p,t}){sfx('tommel');say(`${p.name} utfordrer ${t.name}.`);await banner(`${p.name} mot ${t.name}`,1)},
+  async duel({p,o}){say(`${p.name} og ${o.name} duellerer.`);await banner('Duell',.8)},
+  async chest({p}){sfx('reveal');view.float(p,'KISTE!','#ffd54a');await wait(.5)},
+  async roundResult({res}){const w=res[0].player;say(`${w.name} vant minispillet.`);view.confetti(view.head(w.id));await banner(`${w.name} får 2 nøkler`,1.1)},
+  async shopClosed({p}){say(`${p.name}: butikken krever 1 nøkkel og ledig plass.`)}
 };
 const io={
-  async fx(type,d){const f=FX[type];if(f)await f(d);ui.hud(G);broadcast()},
-  ask(p,kind,title,options,meta){
-    if(p.kind==='remote')return net.ask(p.remoteId,{title,options,kind,name:p.name,color:p.color});
-    return ui.choose(p,title,options,{kind});
-  }
+  async fx(type,d){const f=FX[type];if(f)await f(d);if(G)ui.hud(G)},
+  ask(p,kind,title,options){return ui.choose(p,title,options)}
 };
 
-function toMenu(){
-  net.close();net.role=null;G=null;view.G=null;ui.hud(null);music(false);
-  ui.menu({board:setupBoard,local:setupLocal,minigame:setupMinigame,online:onlineMenu,
-    settings:()=>ui.settings(state,persist,()=>music(false),toMenu),howto:()=>ui.howto(toMenu)});
+/* ---- menus ---- */
+/** A live board behind the menu: the chosen figures stand on the tiles while the camera circles. */
+async function showMenuScene(){
+  if(!menuView){
+    const chars=['engi','redcoat','toy4','bandit','chaos','toy5'];
+    await loadChars(chars);
+    const g=new Game({board:BOARDS[0],players:chars.map((c,i)=>({name:' ',kind:'bot',char:c})),rounds:1,io:{}});
+    g.players.forEach((p,i)=>p.node=[0,1,2,3,4,5][i]);g.currentId=0;
+    menuView=new BoardView(g);menuView.tags.forEach(t=>t.visible=false);menuView.arrow.visible=false;
+    let t=0;menuView.updateCamera=function(dt){t+=dt*.05;const c=this.camera;c.position.set(Math.sin(t)*30,17,Math.cos(t)*30);c.lookAt(0,0,0);this.st.follow(this.camAt)};
+  }
+  setStage(menuView);
 }
+async function toMenu(){
+  G=null;view?.dispose();view=null;ui.hud(null);ui.banner('');ui.closeAsk();
+  await showMenuScene();music('menu');
+  ui.menu({board:setupBoard,minigame:setupMinigame,
+    settings:()=>ui.settings(state,persist,()=>music('menu'),toMenu),howto:()=>ui.howto(toMenu)});
+}
+const remember=cfg=>{state.settings.chars=cfg.players.map(p=>p.char);persist()};
 function setupBoard(){
-  ui.setup({title:'Brettmodus',min:2,max:8,count:4,humans:1,rounds:state.settings.rounds,onStart:startBoard,onBack:toMenu});
-}
-function setupLocal(){
-  ui.setup({title:'Lokal flerspiller (samme skjerm)',min:2,max:8,count:3,humans:3,rounds:state.settings.rounds,onStart:startBoard,onBack:toMenu,
-    extra:'<p class="sub">Send enheten rundt: hver menneskespiller tar sin tur.</p>'});
+  ui.setup({title:'Brettspill',min:2,max:8,count:4,humans:1,rounds:state.settings.rounds,saved:state.settings.chars,onStart:cfg=>{state.settings.rounds=cfg.rounds;remember(cfg);startBoard(cfg)},onBack:toMenu});
 }
 async function startBoard(cfg){
-  G=new Game({board:BOARDS[0],players:cfg.players,rounds:cfg.rounds,io,minigames:runner,skill:state.settings.botSkill});
-  G.currentId=0;
-  ui.hideScreen();view.setGame(G);view.focus=0;ui.hud(G);music(true);
-  let res;
-  try{res=await G.run()}catch(e){console.error(e);music(false);ui.error('Noe gikk galt under spillet',ui.esc(e.message));return}
-  music(false);recordMatch(res[0].player.name);
-  if(net.role==='host')net.send({t:'end',rank:res.map(r=>({rank:r.rank,player:{name:r.player.name,color:r.player.color},goblets:r.goblets,keys:r.keys,damage:r.damage,mini:r.mini,kills:r.kills}))});
+  ui.screen('<h2>Gjør klar brettet …</h2>');
+  await loadChars(cfg.players.map(p=>p.char));
+  view?.dispose();
+  G=new Game({board:BOARDS[0],players:cfg.players,rounds:cfg.rounds,io,skill:state.settings.botSkill,minigames:{run:players=>runMinigame(players)}});
+  G.currentId=0;view=new BoardView(G);setStage(view);ui.hideScreen();ui.hud(G);music('board');
+  const game=G;let res;
+  try{res=await game.run()}catch(e){console.error(e);ui.error('Noe gikk galt under spillet',ui.esc(e.message));return}
+  if(G!==game)return;
+  music('menu');recordMatch(res[0].player.name);
+  const w=res[0].player;view.toons[w.id].mode='victory';view.cine={at:view.toons[w.id].root.position.clone(),dist:6};view.confetti(view.head(w.id));
+  await wait(2.5);
   ui.results(res,{onAgain:()=>startBoard(cfg),onMenu:toMenu});
 }
 function setupMinigame(){
-  ui.setup({title:'Minispill-modus',min:1,max:8,count:2,humans:1,rounds_on:false,rounds:0,onBack:toMenu,
-    onStart:cfg=>ui.pickMinigame(MGS,id=>playMg(cfg,id),()=>setupMinigame())});
+  ui.setup({title:'Minispill',min:2,max:8,count:4,humans:1,rounds_on:false,rounds:0,saved:state.settings.chars,onBack:toMenu,
+    onStart:cfg=>{remember(cfg);ui.pickMinigame(GAMES,id=>playMg(cfg,id),setupMinigame)}});
 }
 async function playMg(cfg,id){
   ui.hideScreen();
-  const players=cfg.players.map((p,i)=>({...p,id:i,color:['#ff4f6d','#4fb3ff','#6ee06e','#ffb02e','#c58bff','#ffe24a','#2dd4bf','#ff7ac6'][i]}));
-  await runner.run(players,{mode:'solo',id});
-  ui.hideScreen();
-  const s=document.getElementById('screen');s.hidden=false;
-  s.innerHTML='<div class="panel"><h2>Ferdig!</h2><div class="row"><button class="btn big" id="a">Spill igjen</button><button class="btn" id="m">Meny</button></div></div>';
-  document.getElementById('a').onclick=()=>playMg(cfg,id);document.getElementById('m').onclick=toMenu;
-}
-
-/* Online (BroadcastChannel – samme nettleser, flere faner) */
-function onlineMenu(){
-  const s=ui.screen(`<h2>🌐 Online flerspiller</h2><p class="sub">Denne versjonen kobler spillere via <b>BroadcastChannel</b>: åpne spillet i flere faner eller vinduer i samme nettleser. Ekte internett-spill krever PeerJS (se README).</p>
-  ${hasChannel?'':'<p class="err">Nettleseren støtter ikke BroadcastChannel.</p>'}
-  <div class="menu"><button class="btn big" id="h">Opprett rom</button>
-  <div class="row"><input id="code" placeholder="Romkode" maxlength="4"><input id="nm" placeholder="Navn" maxlength="12" value="Gjest"><button class="btn big" id="j">Bli med</button></div>
-  <button class="btn" id="b">Tilbake</button></div>`);
-  s.querySelector('#b').onclick=toMenu;
-  s.querySelector('#h').onclick=hostLobby;
-  s.querySelector('#j').onclick=()=>joinLobby(s.querySelector('#code').value.trim(),s.querySelector('#nm').value.trim()||'Gjest');
-}
-function hostLobby(){
-  const code=net.host();
-  const draw=()=>{
-    const peers=[...net.peers.entries()];
-    const s=ui.screen(`<h2>Rom: <span class="code">${code}</span></h2><p>Åpne spillet i en annen fane, velg «Bli med» og skriv inn koden.</p>
-      <div class="res">${['Du (vert)',...peers.map(([,p])=>p.name+' 🌐')].map(n=>`<div class="rr"><span>${ui.esc(n)}</span></div>`).join('')}</div>
-      <div class="row"><label>Bots <select id="bots">${Array.from({length:Math.max(0,8-1-peers.length)+1},(_,i)=>i).map(i=>`<option ${i===Math.min(3,7-peers.length)?'selected':''}>${i}</option>`).join('')}</select></label>
-      <label>Runder <select id="r">${[6,8,10,12,15].map(v=>`<option ${v===state.settings.rounds?'selected':''}>${v}</option>`).join('')}</select></label></div>
-      <div class="row"><button class="btn" id="b">Avbryt</button><button class="btn big" id="go">Start</button></div>`);
-    s.querySelector('#b').onclick=toMenu;
-    s.querySelector('#go').onclick=()=>{
-      const bots=+s.querySelector('#bots').value;
-      const players=[{name:'Vert',kind:'human'},...peers.map(([id,p])=>({name:p.name,kind:'remote',remoteId:id}))];
-      for(let i=0;i<bots&&players.length<8;i++)players.push({name:ui.NAMES[(players.length)%8]+'🤖',kind:'bot'});
-      if(players.length<2){ui.log('Trenger minst to spillere.');return}
-      net.send({t:'start',boardId:BOARDS[0].id,rounds:+s.querySelector('#r').value});
-      startBoard({players,rounds:+s.querySelector('#r').value});
-    };
-  };
-  net.on(m=>{if(m.t==='peers')draw()});
-  draw();
-}
-function joinLobby(code,name){
-  if(code.length<4)return ui.log('Skriv inn romkoden (4 tegn).');
-  let stop=null,pseudo=null;
-  ui.screen(`<h2>Kobler til ${ui.esc(code.toUpperCase())}…</h2><p>Venter på at verten starter spillet.</p><button class="btn" id="b">Avbryt</button>`);
-  document.getElementById('b').onclick=()=>{stop&&stop();toMenu()};
-  stop=net.join(code,name);
-  net.on(async m=>{
-    if(m.t==='welcome')ui.screen(`<h2>✅ Tilkoblet</h2><p>Venter på at verten starter…</p>`);
-    else if(m.t==='start'){stop&&stop();ui.hideScreen();pseudo={board:new Board(BOARDS.find(b=>b.id===m.boardId)),players:[],goblet:0,traps:[],monsters:[],round:0,rounds:m.rounds,finalRound:false,currentId:0}}
-    else if(m.t==='snap'&&pseudo){
-      const first=!pseudo.players.length;
-      const old=new Map(pseudo.players.map(p=>[p.id,p]));
-      Object.assign(pseudo,m.snap);
-      if(first){view.setGame(pseudo)}
-      else for(const p of pseudo.players){const o=old.get(p.id);if(o&&o.node!==p.node)view.move(p,p.node,200);else if(!view.pos.has(p.id))view.snap(p)}
-      view.focus=pseudo.currentId;ui.hud(pseudo);
-    }
-    else if(m.t==='log')ui.log(m.text);
-    else if(m.t==='ask'){const v=await ui.choose({color:m.payload.color,name:m.payload.name},m.payload.title,m.payload.options,{kind:m.payload.kind});net.reply(m.from,m.q,v)}
-    else if(m.t==='end'){view.G=null;ui.hud(null);ui.results(m.rank,{onAgain:toMenu,onMenu:toMenu})}
-  });
+  const players=cfg.players.map((p,i)=>({...p,id:i,color:COLORS[i]}));
+  await runMinigame(players,id);
+  const s=ui.screen('<h2>En runde til?</h2><div class="row"><button class="btn big" id="a">Spill igjen</button><button class="btn" id="o">Annet minispill</button><button class="btn" id="m">Meny</button></div>');
+  s.querySelector('#a').onclick=()=>playMg(cfg,id);s.querySelector('#o').onclick=()=>ui.pickMinigame(GAMES,n=>playMg(cfg,n),toMenu);s.querySelector('#m').onclick=toMenu;
 }
 
 async function boot(){
   try{
     const get=n=>fetch(`./data/${n}.json`).then(r=>{if(!r.ok)throw new Error(`${n}.json: HTTP ${r.status}`);return r.json()});
-    const [items,boards,mgs]=await Promise.all([get('items'),get('boards'),get('minigames')]);
-    setItems(items.items);BOARDS=boards.boards;MGS=await loadMinigames(mgs);
-    view=new BoardView(document.getElementById('board'));
-    runner=createRunner({list:MGS,ui,getSkill:()=>state.settings.botSkill});
-    window.rp2={startBoard,playMg,get game(){return G},fx:FX};
+    const [items,boards]=await Promise.all([get('items'),get('boards')]);
+    setItems(items.items);BOARDS=boards.boards;
+    await initGfx($('gl'));
+    ui.setFaces(await portraits());
+    initTouch($('touch'));
+    const overview=()=>{if(view)view.overview=!view.overview};
+    $('cam').onclick=overview;addEventListener('keydown',e=>{if(e.code==='KeyC'&&!e.repeat&&e.target.tagName!=='INPUT'&&!mg)overview()});
+    // test hooks used by the automated soak test
+    window.rp2={freeze,startBoard,playMg,toMenu,runMinigame,CHARS,GAMES,speed,get game(){return G},get view(){return view},get mg(){return mg},fx:FX};
     window.__rp2Boot=true;
-    toMenu();
+    await toMenu();
   }catch(e){
     console.error(e);window.__rp2Boot=true;
-    ui.error('Kunne ikke laste spillet',`${ui.esc(e.message)}<br><br>Spillet må kjøres via en nettserver (GitHub Pages eller <code>python -m http.server</code>). Åpner du <code>index.html</code> direkte fra disk blokkerer nettleseren moduler og datafiler.`);
+    ui.error('Kunne ikke laste spillet',ui.esc(e.message));
   }
 }
-addEventListener('error',e=>{if(window.__rp2Boot)console.error(e.message)});
 boot();

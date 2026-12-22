@@ -11,7 +11,7 @@ export class Game{
     this.io=io;this.mg=minigames;this.rng=rng;this.skill=skill;this.rounds=rounds;
     this.board=new Board(board);this.maxItems=6;
     this.players=players.map((d,i)=>({
-      id:i,name:d.name,kind:d.kind||'bot',remoteId:d.remoteId,color:COLORS[i],hp:100,maxHp:100,keys:0,goblets:0,
+      id:i,name:d.name,kind:d.kind||'bot',char:d.char,color:COLORS[i],hp:100,maxHp:100,keys:0,goblets:0,
       node:0,items:[],cactus:false,waste:0,noRoll:false,skip:false,dead:false,
       stats:{dmg:0,taken:0,mini:0,kills:0}
     }));
@@ -59,8 +59,8 @@ export class Game{
     }
   }
   async passEffects(p){
-    for(const t of this.traps.filter(t=>t.node===p.node&&t.owner!==p.id)){await this.fx('trapHit',{p});await this.damage(p,t.damage,this.players[t.owner],'Bikube');if(p.dead)return}
-    for(const m of this.monsters.filter(m=>m.node===p.node&&m.owner!==p.id)){await this.damage(p,m.damage,this.players[m.owner],'Monster');if(p.dead)return}
+    for(const t of this.traps.filter(t=>t.node===p.node&&t.owner!==p.id)){await this.fx('trapHit',{p});await this.damage(p,t.damage,this.players[t.owner],'Musefella');if(p.dead)return}
+    for(const m of this.monsters.filter(m=>m.node===p.node&&m.owner!==p.id)){await this.damage(p,m.damage,this.players[m.owner],'Trollet');if(p.dead)return}
     if(p.node===this.goblet&&p.keys>=GOBLET_COST){
       p.keys-=GOBLET_COST;p.goblets++;this.goblet=this.pickGoblet(this.goblet);
       await this.fx('goblet',{p});
@@ -106,7 +106,7 @@ export class Game{
   async turn(p){
     p.dead=false;
     if(p.skip){p.skip=false;await this.fx('skip',{p});return}
-    if(p.waste>0){p.waste--;await this.damage(p,8,null,'Atomavfall');if(p.dead)return}
+    if(p.waste>0){p.waste--;await this.damage(p,8,null,'Rakfisk');if(p.dead)return}
     let usedItem=false,rolled=false;
     await this.fx('turn',{p});
     while(!rolled&&!this.over){
@@ -138,13 +138,13 @@ export class Game{
     for(const L of this.lasers.splice(0)){
       const t=this.players[L.target];
       await this.fx('laserFire',{t});
-      await this.damage(t,9999,this.players[L.owner],'Giga-laser');
+      await this.damage(t,9999,this.players[L.owner],'Nordlyskanonen');
     }
     for(const m of this.monsters){
       const t=this.nearestEnemy(m.node,m.owner);
       for(let k=0;t&&k<3&&m.node!==t.node;k++)m.node=this.board.stepToward(m.node,t.node);
       await this.fx('monster',{m});
-      for(const q of this.players)if(q.id!==m.owner&&q.node===m.node)await this.damage(q,m.damage,this.players[m.owner],'Monster');
+      for(const q of this.players)if(q.id!==m.owner&&q.node===m.node)await this.damage(q,m.damage,this.players[m.owner],'Trollet');
       m.left--;
     }
     this.monsters=this.monsters.filter(m=>m.left>0);
