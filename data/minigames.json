@@ -1,0 +1,8 @@
+{"minigames":[
+{"id":"reaction","name":"Rømmel-reaksjon","desc":"Vent på grønt – trykk fortest mulig!","module":"./minigames/reaction.js"},
+{"id":"mash","name":"Knappekrig","desc":"Trykk så mange ganger du kan på 4 sekunder.","module":"./minigames/mash.js"},
+{"id":"timing","name":"Pizzakast","desc":"Stopp markøren midt i sonen.","module":"./minigames/timing.js"},
+{"id":"memory","name":"Minne-meny","desc":"Husk og gjenta sekvensen.","module":"./minigames/memory.js"},
+{"id":"treasure","name":"Skattesøk","desc":"Grav etter skatten – få forsøk!","module":"./minigames/treasure.js"},
+{"id":"dodge","name":"Støv-sprint","desc":"Styr unna fallende steiner i 10 sekunder.","module":"./minigames/dodge.js"}
+]}

@@ -1,0 +1,17 @@
+{"items":[
+{"id":"boxing_glove","name":"Boksehanske","icon":"🥊","desc":"Skyter en hanske i valgt retning (fremover eller bakover) og treffer første spiller innen 6 ruter.","target":"direction","weight":10,"damage":25,"range":6,"anim":"projectile","sfx":"whoosh","bot":{"use":"enemy_in_line"}},
+{"id":"shotgun","name":"Hagle","icon":"💥","desc":"Tungt skade mot en spiller innen 3 ruter.","target":"player","weight":8,"damage":45,"range":3,"anim":"projectile","sfx":"boom","bot":{"use":"enemy_in_range","range":3}},
+{"id":"health_kit","name":"Førstehjelpskoffert","icon":"🩹","desc":"Gir tilbake 50 liv.","target":"self","weight":10,"heal":50,"anim":"heal","sfx":"heal","bot":{"use":"low_hp","below":55}},
+{"id":"bee_hive","name":"Bikube","icon":"🐝","desc":"Legger en felle på ruta du står på. Skader alle andre som passerer eller lander der (3 runder).","target":"self","weight":8,"damage":15,"rounds":3,"anim":"trap","sfx":"buzz","bot":{"use":"enemy_near","range":8}},
+{"id":"magnet","name":"Magnet","icon":"🧲","desc":"Stjeler en nøkkel (eller et item) fra en annen spiller.","target":"player","weight":8,"anim":"beam","sfx":"zap","bot":{"use":"enemy_has_loot"}},
+{"id":"eggplant","name":"Aubergine-bombe","icon":"🍆","desc":"Fjernstyrt bombe. Styr den opptil 6 steg og detoner den. Skade 40 i radius 1.","target":"steer","weight":6,"damage":40,"radius":1,"steps":6,"anim":"egg","sfx":"boom","bot":{"use":"enemy_in_range","range":6}},
+{"id":"swap_portal","name":"Bytteportal","icon":"🌀","desc":"Bytter plass med en spiller. Du kan ikke kaste terningen etterpå.","target":"player","weight":7,"anim":"portal","sfx":"warp","bot":{"use":"portal_gain"}},
+{"id":"wrecking_ball","name":"Rivningskule","icon":"⚫","desc":"En enorm kule treffer en valgt spiller hvor som helst på brettet.","target":"player","weight":5,"damage":55,"anim":"drop","sfx":"crash","bot":{"use":"leader_or_weak"}},
+{"id":"rocket_skewer","name":"Rakettspyd","icon":"🚀","desc":"Frakter deg nøyaktig 10 ruter fremover og skader spillere i veien (20).","target":"self","weight":5,"distance":10,"damage":20,"anim":"rocket","sfx":"rocket","bot":{"use":"rocket"}},
+{"id":"cactus_disguise","name":"Taktisk kaktus-kostyme","icon":"🌵","desc":"Blokkerer neste skade og Bytteportal. Du kan ikke bruke items mens kostymet er på.","target":"self","weight":8,"anim":"shield","sfx":"shield","bot":{"use":"defend"}},
+{"id":"present","name":"Presang","icon":"🎁","desc":"Tilfeldig belønning eller straff, med dramatisk avsløring.","target":"self","weight":9,"anim":"reveal","sfx":"reveal","bot":{"use":"gamble"}},
+{"id":"dark_staff","name":"Mørk tilkallingsstav","icon":"🪄","desc":"Tilkaller et monster som jakter motstanderne i 3 runder (25 skade).","target":"self","weight":4,"damage":25,"rounds":3,"anim":"summon","sfx":"summon","bot":{"use":"summon"}},
+{"id":"giga_laser","name":"Giga-laser","icon":"🔫","desc":"Sjelden. Lader opp med advarsel og avliver en valgt spiller ved rundens slutt.","target":"player","weight":1,"anim":"laser","sfx":"laser","bot":{"use":"leader"}},
+{"id":"nuclear_barrel","name":"Atomavfall-tønne","icon":"☢️","desc":"Mål-spilleren får oppblåste hender: ingen items og 8 skade i 3 turer.","target":"player","weight":5,"turns":3,"damage":8,"anim":"goo","sfx":"goo","bot":{"use":"enemy_has_items"}},
+{"id":"arcade_challenge","name":"Arkade-utfordring","icon":"🕹️","desc":"Utfordre en spiller til et retro-minispill. Vinneren tar en pokal fra taperen (eller 2 nøkler hvis taperen ingen har).","target":"player","weight":4,"anim":"arcade","sfx":"arcade","bot":{"use":"challenge"}}
+]}
