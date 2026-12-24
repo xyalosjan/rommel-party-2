@@ -1,6 +1,6 @@
 // Keyboard (4 seats), gamepads and touch for the live minigames.
 export const SEATS=[
-  {name:'WASD · Mellomrom hopp · F handling',up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',jump:'Space',act:'KeyF'},
+  {name:'WASD · Venstreklikk handling · Høyreklikk hopp',up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',jump:'Space',act:'KeyF'},
   {name:'Piltaster · Enter hopp · Høyre Shift handling',up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',jump:'Enter',act:'ShiftRight'},
   {name:'IJKL · U hopp · O handling',up:'KeyI',down:'KeyK',left:'KeyJ',right:'KeyL',jump:'KeyU',act:'KeyO'},
   {name:'Num 8456 · Num 0 hopp · Num 9 handling',up:'Numpad8',down:'Numpad5',left:'Numpad4',right:'Numpad6',jump:'Numpad0',act:'Numpad9'}
@@ -10,8 +10,46 @@ const used=new Set(SEATS.flatMap(s=>[s.up,s.down,s.left,s.right,s.jump,s.act]));
 let capture=false;
 addEventListener('keydown',e=>{held.add(e.code);if(capture&&used.has(e.code))e.preventDefault()});
 addEventListener('keyup',e=>held.delete(e.code));
-addEventListener('blur',()=>held.clear());
-export const setCapture=v=>{capture=v;held.clear();touch.x=touch.z=0;touch.jump=touch.act=false};
+addEventListener('blur',()=>{held.clear();release()});
+// mouse (seat 0): left click = action, right click = jump; a quick click still counts for one frame
+const mouse={act:false,jump:false,al:false,jl:false};
+const release=()=>{mouse.act=mouse.jump=mouse.al=mouse.jl=false};
+addEventListener('mousedown',e=>{
+  if(!capture||e.target.closest?.('button,input,select,#touch'))return;
+  if(e.button===0)mouse.act=mouse.al=true;else if(e.button===2)mouse.jump=mouse.jl=true;else return;
+  e.preventDefault();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouse.act=false;if(e.button===2)mouse.jump=false});
+addEventListener('contextmenu',e=>{if(capture)e.preventDefault()});
+// shooter: third-person mouse aim for seat 0 (pointer lock, like a PC shooter)
+let aim=false,lockFailed=false,skip=0;
+export const look={yaw:0,pitch:0};
+const canvas=()=>document.getElementById('gl');
+export const locked=()=>document.pointerLockElement===canvas();
+export function setAim(v,yaw){
+  aim=v;
+  if(v)setLook(yaw??0);else if(locked())document.exitPointerLock();
+}
+export const setLook=(yaw,pitch=-.12)=>{look.yaw=yaw;look.pitch=pitch};
+const turn=(dx,dy)=>{look.yaw=Math.atan2(Math.sin(look.yaw-dx),Math.cos(look.yaw-dx));look.pitch=Math.max(-.6,Math.min(.45,look.pitch-dy))};
+document.addEventListener('pointerlockchange',()=>{skip=2;if(locked())lockFailed=false});
+document.addEventListener('pointerlockerror',()=>{lockFailed=true});
+addEventListener('mousedown',()=>{
+  if(!aim||!capture||locked())return;
+  try{canvas().requestPointerLock()?.catch?.(()=>{lockFailed=true})}catch(e){lockFailed=true}
+});
+addEventListener('mousemove',e=>{
+  if(!aim||!(locked()||lockFailed))return;
+  const dx=e.movementX||0,dy=e.movementY||0;
+  if(skip>0){skip--;return}
+  if(Math.abs(dx)>380||Math.abs(dy)>380)return;   // browsers sometimes report one huge bogus jump
+  turn(dx*.0024,dy*.0022);
+});
+// games that sprint: left Shift counts as the action button for seat 0
+let shiftRuns=false;
+export const setShiftRuns=v=>{shiftRuns=v};
+used.add('ShiftLeft');
+export const setCapture=v=>{capture=v;held.clear();release();touch.x=touch.z=0;touch.jump=touch.act=false};
 export const touch={x:0,z:0,jump:false,act:false};
 const pads=()=>[...(navigator.getGamepads?.()||[])].filter(Boolean);
 export const seatCount=()=>Math.min(8,Math.max(4,pads().length));
@@ -19,8 +57,15 @@ export function read(seat,out){
   const s=SEATS[seat];let x=0,z=0,jump=false,act=false;
   if(s){x=(held.has(s.right)?1:0)-(held.has(s.left)?1:0);z=(held.has(s.down)?1:0)-(held.has(s.up)?1:0);jump=held.has(s.jump);act=held.has(s.act)}
   const g=pads()[seat];
+  if(seat===0&&shiftRuns)act=act||held.has('ShiftLeft');
   if(g){const ax=g.axes[0]||0,az=g.axes[1]||0;if(Math.hypot(ax,az)>.25){x=ax;z=az}jump=jump||g.buttons[0]?.pressed;act=act||g.buttons[2]?.pressed||g.buttons[1]?.pressed}
   if(seat===0){if(touch.x||touch.z){x=touch.x;z=touch.z}jump=jump||touch.jump;act=act||touch.act}
+  if(seat===0){act=act||mouse.act||mouse.al;jump=jump||mouse.jump||mouse.jl;mouse.al=mouse.jl=false}
+  out.aim=null;
+  if(seat===0&&aim){
+    if(g){const rx=g.axes[2]||0,ry=g.axes[3]||0;if(Math.hypot(rx,ry)>.2)turn(rx*.045,ry*.03)}
+    out.aim=[Math.round(look.yaw*1000)/1000,Math.round(look.pitch*1000)/1000];
+  }
   out.x=x;out.z=z;out.jump=jump;out.act=act;return out;
 }
 export function initTouch(root){

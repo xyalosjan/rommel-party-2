@@ -1,5 +1,6 @@
 // Shared 3D minigame framework: init(players) → start() → update(dt) → end() → getResults().
 import {THREE,makeStage,model,Toon,Particles,Shake,textSprite,popText,prim,disposeStage,disposeSprite,aberrate,slowmo,mobile} from '../gfx.js';
+import {mood,props,ring,PALETTES} from '../scenery.js';
 import {read} from '../input.js';
 import {sfx} from '../audio.js';
 
@@ -28,10 +29,10 @@ export class MiniGame{
   build(){}
   start(){this.started=true}
   // ---- world helpers ----
-  platform(x,y,z,w,d,color,{h=.6,round=false,move=null,kind=null}={}){
+  platform(x,y,z,w,d,color,{h=.6,round=false,move=null,kind=null,trim:edge=null}={}){
     const geo=round?new THREE.CylinderGeometry(w/2,w/2*.94,h,40):new THREE.BoxGeometry(w,h,d);
     const mesh=prim(geo,color);mesh.position.set(x,y-h/2,z);this.scene.add(mesh);
-    const trim=prim(round?new THREE.CylinderGeometry(w/2+.06,w/2+.06,.12,40):new THREE.BoxGeometry(w+.12,.12,d+.12),'#fff6de',{shadow:false});trim.position.y=h/2-.1;mesh.add(trim);
+    const trim=prim(round?new THREE.CylinderGeometry(w/2+.06,w/2+.06,.12,40,1,true):new THREE.BoxGeometry(w+.12,.12,d+.12),edge||PALETTES[this.theme||'canyon'].woodDark,{shadow:false});trim.position.y=h/2-.1;mesh.add(trim);
     const P={x,y,z,w,d,h,round,move,kind,mesh,on:true,dx:0,dz:0,fall:0};this.platforms.push(P);return P;
   }
   solid(x,z,r,obj){const s={x,z,r,obj,on:true,hp:3};(this.solids||(this.solids=[])).push(s);return s}
@@ -72,7 +73,17 @@ export class MiniGame{
     const n=list.length||1;return{at:new V(x/n*.35,0,z/n*.35),off:new V(0,17,14)};
   }
 
-  update(dt){if(this.stage0==='intro')return this.idle(dt);this.step(dt)}
+  update(dt){
+    if(this.stage0==='intro')return this.idle(dt);
+    if(!this.replay)return this.step(dt);
+    // guest: run exactly the frames the host ran (catching up if we fell behind)
+    const q=this.replay;let n=q.length>4?q.length-2:Math.min(1,q.length);
+    if(!n)this.view(dt);
+    while(n--){const f=q.shift();this.frame=f;this.step(f.d);if(f.c)this.correct(f.c)}
+  }
+  correct(list){
+    list.forEach(([x,y,z,score,alive],i)=>{const a=this.actors[i];a.pos.set(x,y,z);a.score=score;if(!alive&&a.alive)this.eliminate(a)});
+  }
   step(dt){
     this.t+=dt;
     for(const P of this.platforms){
@@ -82,18 +93,22 @@ export class MiniGame{
     if(this.done){this.finishT+=dt}
     for(const a of this.actors){
       if(!a.alive){a.toon.update(dt);continue}
+      if(this.replay){const r=this.frame.i[a.i];a.input.x=r[0];a.input.z=r[1];a.input.jump=!!r[2];a.input.act=!!r[3];a.yaw=r[4];a.input.aim=r[5]||null;this.physics(a,dt);continue}
+      const net=a.p.net&&a.p.net!=='host'&&this.netIn;
       const human=a.p.kind==='human'&&a.p.seat!=null;
       if(this.done){a.input.x=a.input.z=0;a.input.jump=a.input.act=false}
+      else if(net){const r=this.netIn[a.p.net]||{};a.input.aim=r.aim||null;a.input.x=r.x||0;a.input.z=r.z||0;a.input.jump=!!(r.jump||r.jl);a.input.act=!!(r.act||r.al);r.jl=r.al=false}
       else if(human)read(a.p.seat,a.input);
       else{
         a.think-=dt;
         if(a.think<=0){
           // lower skill = slower reactions and sloppier steering
-          a.think=.08+(1-this.skill)*.28*(.5+this.rand());a.noise=(this.rand()-.5)*(1-this.skill)*1.3;a.wish.jump=a.wish.act=false;this.bot(a);
+          a.think=.08+(1-this.skill)*.28*(.5+Math.random());a.noise=(Math.random()-.5)*(1-this.skill)*1.3;a.wish.jump=a.wish.act=false;this.bot(a);
         }
         const c=Math.cos(a.noise),s=Math.sin(a.noise),w=a.wish;
         a.input.x=w.x*c-w.z*s;a.input.z=w.x*s+w.z*c;a.input.jump=w.jump;a.input.act=w.act;
       }
+      if(this.record)this.record[a.i]=[a.input.x,a.input.z,+a.input.jump,+a.input.act,a.yaw,a.input.aim||null];
       this.physics(a,dt);
     }
     // bodies push each other
@@ -104,6 +119,7 @@ export class MiniGame{
     }
     if(!this.done){this.rules(dt);if(this.isOver())this.end()}
     this.fx.update(dt);this.view(dt);
+    this.onStep?.(dt);
   }
   /** Runs while the intro card and countdown are shown: bodies settle, nothing else happens. */
   idle(dt){
@@ -124,7 +140,7 @@ export class MiniGame{
   physics(a,dt){
     const I=a.input;
     a.stun=Math.max(0,a.stun-dt);a.cool=Math.max(0,a.cool-dt);a.invul=Math.max(0,(a.invul||0)-dt);
-    let x=I.x,z=I.z;const l=Math.hypot(x,z);if(l>1){x/=l;z/=l}
+    let [x,z]=this.control(a,I.x,I.z,dt);const l=Math.hypot(x,z);if(l>1){x/=l;z/=l}
     const ice=this.friction??14;
     if(a.stun<=0){
       const k=1-Math.exp(-(a.grounded?ice:ice*.4)*dt),boost=a.boost>0?1.8:1;
@@ -132,7 +148,7 @@ export class MiniGame{
     }
     a.boost=Math.max(0,(a.boost||0)-dt);
     a.air=a.grounded?.12:Math.max(0,a.air-dt);                       // coyote time
-    a.buffer=I.jump&&!a.jumpHeld?.12:Math.max(0,a.buffer-dt);        // jump buffer
+    a.buffer=I.jump&&!this.noJump&&!a.jumpHeld?.12:Math.max(0,a.buffer-dt);        // jump buffer
     a.jumpHeld=I.jump;
     if(a.buffer>0&&a.air>0&&a.stun<=0){a.vel.y=JUMP;a.grounded=false;a.air=a.buffer=0;a.toon.squash(4);sfx('step')}
     if(I.act&&!a.actHeld&&a.cool<=0&&a.stun<=0)this.onAction(a);
@@ -153,7 +169,7 @@ export class MiniGame{
     }else{a.grounded=false;a.standing=null}
     if(a.pos.y<-4)this.onFall(a);
     const sp=Math.hypot(a.vel.x,a.vel.z);
-    if(l>.2&&a.stun<=0)a.yaw=Math.atan2(x,z);
+    if(a.face!=null)a.yaw=a.face;else if(l>.2&&a.stun<=0)a.yaw=Math.atan2(x,z);
     let d=a.yaw-a.toon.root.rotation.y;d=Math.atan2(Math.sin(d),Math.cos(d));a.toon.root.rotation.y+=d*(1-Math.exp(-16*dt));
     a.toon.run=a.grounded?clamp(sp/SPEED,0,1):0;a.toon.air=!a.grounded;a.toon.update(dt);
     a.tag.position.set(a.pos.x,a.pos.y+2.6,a.pos.z);
@@ -172,6 +188,27 @@ export class MiniGame{
   describe(a){return a.alive?'Overlevde':`Ute etter ${a.out.toFixed(1)} s`}
   getResults(){return this.actors.slice().sort((a,b)=>this.rank(b)-this.rank(a)).map(a=>({actor:a,player:a.p.ref,score:this.describe(a),detail:''}))}
   water(color='#2fa8e0',y=-3){const w=prim(new THREE.PlaneGeometry(300,300),color,{rough:.2,shadow:false,emissive:.12});w.rotation.x=-Math.PI/2;w.position.y=y;this.scene.add(w);return w}
+  /** Themed surroundings: mood, liquid or ground far below, cliffs and props all around. */
+  arena(theme,{floor=-4,r=17}={}){
+    this.theme=theme;const m=mood(this.st,theme,[42,105]),lava=theme==='lava';
+    const w=prim(new THREE.PlaneGeometry(300,300),m.floor,{rough:lava?.6:.3,shadow:false,emissive:lava?.85:0});w.rotation.x=-Math.PI/2;w.position.y=floor;this.scene.add(w);
+    const flo=[];for(let i=0;i<70;i++){const a=this.rand()*6.283,d=r*.75+this.rand()*r*1.2;flo.push([Math.cos(a)*d,floor-.15,Math.sin(a)*d,.5+this.rand()*1.4,this.rand()*6])}
+    props(this.scene,theme,'rock',flo,false);
+    ring(this.scene,theme,'mesa',24,r+9,r+16,floor,.9,1.8);ring(this.scene,theme,'spire',26,r+5,r+12,floor,.7,1.7);
+    ring(this.scene,theme,'mesa',18,r+22,r+34,floor,2,3.2);
+    if(theme==='canyon'||theme==='cave')ring(this.scene,theme,'ruin',6,r+8,r+12,floor,1,1.6);
+    if(theme==='cave')ring(this.scene,theme,'deadTree',20,r+1,r+6,floor,1.2,2.4);
+    this.embers=theme;
+  }
+  /** Jagged rock column under a round platform. */
+  skirt(radius,h=5){
+    const g=new THREE.CylinderGeometry(radius*.97,radius*.7,h,13,3).toNonIndexed(),P=g.attributes.position;
+    for(let i=0;i<P.count;i++){const a=Math.atan2(P.getZ(i),P.getX(i)),y=P.getY(i);if(y<h/2-.1){const k=1+Math.sin(a*5+y*3)*.08+Math.sin(a*9)*.05;P.setX(i,P.getX(i)*k);P.setZ(i,P.getZ(i)*k)}}
+    g.computeVertexNormals();const m=prim(g,PALETTES[this.theme].rock,{flat:true,rough:.95});m.position.y=-h/2-.5;this.scene.add(m);return m;
+  }
+  /** Steering hook: games may turn raw input into another movement. */
+  control(a,x,z){return[x,z]}
+  tally(a){return a.score}
   backdrop(){
     for(let i=0;i<16;i++){const a=i/16*6.283,r=34+this.rand()*16;this.prop(i%3?'p_pine':'p_rock',Math.cos(a)*r,-3,Math.sin(a)*r,3+this.rand()*2)}
     for(let i=0;i<6;i++)this.prop('p_peak',-50+i*20,-6,-62-this.rand()*14,3+this.rand()*2);
